@@ -131,7 +131,7 @@
                                 <h4 class="font-semibold mb-2">Ordered Clocks:</h4>
                                 <div class="flex flex-none overflow-x-auto gap-4 pb-2 -mx-2 px-2">
                                     @foreach ($order->items as $clockId => $qty)
-                                        @php $clock = \App\Models\PortraitClock::find($clockId); @endphp
+                                        @php $clock = \App\Models\Decor::find($clockId); @endphp
                                         @if($clock)
                                             <div class="flex-shrink-0 w-20 sm:w-24">
                                                 <img 

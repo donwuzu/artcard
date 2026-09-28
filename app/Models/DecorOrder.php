@@ -20,6 +20,7 @@ class DecorOrder extends Model
         'status',
         'currency',
         'is_paid',
+        'user_id',
     ];
 
     protected $casts = [
@@ -27,4 +28,9 @@ class DecorOrder extends Model
         'total_price' => 'decimal:2',
         'is_paid' => 'boolean',
     ];
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
 }

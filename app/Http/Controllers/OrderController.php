@@ -126,6 +126,7 @@ class OrderController extends Controller
         'name'        => $validated['name'],
         'phone'       => $validated['phone'],
         'location'    => $validated['location'],
+        'user_id'     => $request->user()?->id,
         'items'       => $orderableQuantities,
         'total_price' => $totalPrice,
         'currency'    => $currency,

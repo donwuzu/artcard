@@ -18,6 +18,7 @@ class Order extends Model
         'currency',
         'status',
         'is_paid',
+        'user_id',
     ];
 
     protected $casts = [
@@ -25,4 +26,9 @@ class Order extends Model
         'total_price' => 'decimal:2',
         'is_paid' => 'boolean',
     ];
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
 }

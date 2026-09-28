@@ -4,13 +4,13 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 
-use App\Models\ClockOrder;
+use App\Models\DecorOrder;
 
 class ClockExpenseController extends Controller
 {
       public function index(Request $request)
     {
-        $query = ClockOrder::query();
+        $query = DecorOrder::query();
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -27,7 +27,7 @@ class ClockExpenseController extends Controller
         return view('clockExpenses.index', compact('clockOrders'));
     }
 
-    public function toggleStatus(ClockOrder $clockOrder)
+    public function toggleStatus(DecorOrder $clockOrder)
     {
         $clockOrder->status = $clockOrder->status === 'paid' ? 'unpaid' : 'paid';
         $clockOrder->save();
@@ -37,7 +37,7 @@ class ClockExpenseController extends Controller
 
     public function report(Request $request)
     {
-        $query = ClockOrder::query();
+        $query = DecorOrder::query();
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -54,7 +54,7 @@ class ClockExpenseController extends Controller
         return view('clockExpenses.report', compact('clockOrders'));
     }
 
-    public function toggleStatusFromReport(ClockOrder $clockOrder)
+    public function toggleStatusFromReport(DecorOrder $clockOrder)
     {
         $clockOrder->status = $clockOrder->status === 'paid' ? 'unpaid' : 'paid';
         $clockOrder->save();
@@ -62,7 +62,7 @@ class ClockExpenseController extends Controller
         return redirect()->route('clockExpenses.report')->with('success', 'Clock order status updated from report.');
     }
 
-  public function destroy(ClockOrder $clockOrder)
+  public function destroy(DecorOrder $clockOrder)
 {
     $clockOrder->delete();
 

@@ -43,7 +43,9 @@ class AdminLoginController extends Controller
 
         // WHY: Role-based authorization via Spatie (no columns, no enums)
         if (!$user || !$user->hasRole('admin')) {
-            Auth::logout();
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
 
             return back()->withErrors([
                 'email' => 'You are not authorized to access the admin panel.',
