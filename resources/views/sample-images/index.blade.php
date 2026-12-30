@@ -126,11 +126,11 @@
                 class="group bg-white rounded-2xl shadow-md overflow-hidden
                        transition-all duration-300 hover:shadow-2xl hover:-translate-y-1
                        cursor-pointer"
-                onclick="openModal('{{ Storage::url($image->image_path) }}')"
+                onclick="openModal('{{ Storage::disk('public')->url($image->image_path) }}')"
             >
                 <div class="relative">
                     <img
-                        src="{{ Storage::url($image->image_path) }}"
+                        src="{{ Storage::disk('public')->url($image->image_path) }}"
                         alt="Sample Image {{ $image->id }}"
                         class="w-full h-56 sm:h-64 object-cover
                                transition-transform duration-300 group-hover:scale-105"
@@ -223,7 +223,7 @@
 <script>
 
 document.addEventListener('DOMContentLoaded', () => {
-    const select = document.getElementById('currency-select');
+    const select = document.getElementById('site-currency-select') || document.getElementById('currency-select');
     const hiddenInput = document.getElementById('currency');
     const codeSpan = document.getElementById('currency-code');
     const flagImg = document.getElementById('currency-flag');
@@ -231,34 +231,41 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const currencyConfig = {
         KES: { flag: 'ke', symbol: 'KSh', rate: 1 },
-        UGX: { flag: 'ug', symbol: 'UGX', rate: 96 },
-        TZS: { flag: 'tz', symbol: 'TZS', rate: 17 },
-        RWF: { flag: 'rw', symbol: 'RWF', rate: 8 },
+        UGX: { flag: 'ug', symbol: 'UGX' },
+        TZS: { flag: 'tz', symbol: 'TSh' },
+        RWF: { flag: 'rw', symbol: 'FRw' },
+        USD: { flag: 'us', symbol: '$' },
+        GBP: { flag: 'gb', symbol: '£' },
+        EUR: { flag: 'eu', symbol: '€' },
     };
 
     function applyCurrency(currency) {
-        const config = currencyConfig[currency];
+        const config = currencyConfig[currency] || { flag: null, symbol: window.APP_CURRENCY_META[currency] || currency };
 
-        hiddenInput.value = currency;
-        codeSpan.textContent = currency;
+        if (hiddenInput) hiddenInput.value = currency;
+        if (codeSpan) codeSpan.textContent = currency;
 
-        flagImg.src = `https://flagcdn.com/w20/${config.flag}.png`;
-        flagImg.srcset = `https://flagcdn.com/w40/${config.flag}.png 2x`;
-        flagImg.alt = currency;
+        if (flagImg && config.flag) {
+            flagImg.src = `https://flagcdn.com/w20/${config.flag}.png`;
+            flagImg.srcset = `https://flagcdn.com/w40/${config.flag}.png 2x`;
+            flagImg.alt = currency;
+        }
 
         prices.forEach(priceEl => {
             const basePrice = parseFloat(priceEl.dataset.basePrice);
-            const converted = Math.round(basePrice * config.rate);
+            const digits = Number(window.APP_CURRENCY_MINOR_UNITS[currency] ?? 2);
+            const converted = Number((basePrice * Number(window.APP_RATES[currency] || 1)).toFixed(digits));
             priceEl.textContent = `${config.symbol} ${converted.toLocaleString()}`;
         });
     }
 
     // ✅ Init with saved or default UGX
-    const savedCurrency = localStorage.getItem('preferredCurrency') || 'UGX';
-    select.value = savedCurrency;
+    const preferred = localStorage.getItem('preferredCurrency');
+    const savedCurrency = preferred && window.APP_RATES[preferred] ? preferred : (window.APP_CURRENCY || 'KES');
+    if (select && [...select.options].some(option => option.value === savedCurrency)) select.value = savedCurrency;
     applyCurrency(savedCurrency);
 
-    select.addEventListener('change', function () {
+    select?.addEventListener('change', function () {
         localStorage.setItem('preferredCurrency', this.value);
         applyCurrency(this.value);
     });

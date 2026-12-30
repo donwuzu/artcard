@@ -6,6 +6,7 @@ use App\Models\Decor;
 use App\Models\DecorOrder;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class DecorController extends Controller
 {
@@ -31,35 +32,17 @@ class DecorController extends Controller
         'price' => 'required|numeric|min:0',
     ]);
 
-    $file = $request->file('decor');
-    $mime = $file->getMimeType();
-
-    $filename = uniqid() . '.jpg';
-
-    $src = match (true) {
-        str_contains($mime, 'jpeg') => imagecreatefromjpeg($file->getPathname()),
-        str_contains($mime, 'png')  => imagecreatefrompng($file->getPathname()),
-        str_contains($mime, 'webp') => imagecreatefromwebp($file->getPathname()),
-        default => abort(415, 'Unsupported image type.'),
-    };
-
-    $originalWidth = imagesx($src);
-    $originalHeight = imagesy($src);
-    $newWidth = 1200;
-    $newHeight = intval(($newWidth / $originalWidth) * $originalHeight);
-
-    $resized = imagecreatetruecolor($newWidth, $newHeight);
-    imagecopyresampled($resized, $src, 0, 0, 0, 0, $newWidth, $newHeight, $originalWidth, $originalHeight);
-
-    $savePath = '/home1/artcardc/public_html/storage/portraits/' . $filename;
-    imagejpeg($resized, $savePath, 75);
-
-    imagedestroy($src);
-    imagedestroy($resized);
+    $imagePath = $request->file('decor')->store('portraits', 'public');
+    $prices = [
+        'KES' => [
+            'tier1' => (float) $request->price,
+            'tier2' => (float) config('pricing.currencies.KES.decors.tier2'),
+        ],
+    ];
 
     Decor::create([
-        'image_path' => 'portraits/' . $filename,
-        'price' => $request->price,
+        'image_path' => $imagePath,
+        'prices' => $prices,
     ]);
 
     return redirect()->route('admin.decors.dashboard')->with('success', 'decor uploaded!');

@@ -28,8 +28,10 @@ class StatsOverviewWidget extends BaseWidget
         $totalOrders = Order::count() + DecorOrder::count();
         $todayOrders = Order::whereDate('created_at', $today)->count()
             + DecorOrder::whereDate('created_at', $today)->count();
-        $pendingOrders = Order::where('status', 'unpaid')->count()
-            + DecorOrder::where('status', 'unpaid')->count();
+        $pendingOrders = Order::whereIn('payment_status', ['pending', 'failed'])->count()
+            + DecorOrder::whereIn('payment_status', ['pending', 'failed'])->count();
+        $activeFulfillment = Order::whereIn('fulfillment_status', ['pending', 'processing', 'ready', 'shipped'])->count()
+            + DecorOrder::whereIn('fulfillment_status', ['pending', 'processing', 'ready', 'shipped'])->count();
 
         /*--------------------------------------------------------------------
         | Revenue grouped by settlement currency
@@ -64,7 +66,14 @@ class StatsOverviewWidget extends BaseWidget
             Stat::make('Unpaid Orders', number_format($pendingOrders))
                 ->description('Awaiting payment')
                 ->descriptionIcon('heroicon-m-clock')
+                ->url(\App\Filament\Admin\Resources\OrderResource::getUrl('index'))
                 ->color($pendingOrders > 10 ? 'danger' : 'warning'),
+
+            Stat::make('Active Fulfilment', number_format($activeFulfillment))
+                ->description('Pending, processing, ready or shipped')
+                ->descriptionIcon('heroicon-m-truck')
+                ->url(\App\Filament\Admin\Resources\OrderResource::getUrl('index'))
+                ->color('info'),
 
             Stat::make('Paid Today', $this->formatCurrencyTotals($revenueToday))
                 ->description("{$paidOrdersToday} settled orders today")
@@ -88,6 +97,12 @@ class StatsOverviewWidget extends BaseWidget
                 ->description('Outstanding receivables')
                 ->descriptionIcon('heroicon-m-exclamation-triangle')
                 ->color('warning'),
+
+            Stat::make('Accounting Export', 'Download CSV')
+                ->description('Order ledger by currency')
+                ->descriptionIcon('heroicon-m-arrow-down-tray')
+                ->url(route('admin.accounting.orders.export'))
+                ->color('gray'),
         ];
     }
 
@@ -98,7 +113,7 @@ class StatsOverviewWidget extends BaseWidget
                 $query = $model::query();
 
                 if ($isPaid !== null) {
-                    $query->where('is_paid', $isPaid);
+                $query->whereIn('payment_status', $isPaid ? ['paid'] : ['pending', 'failed']);
                 }
 
                 if ($date !== null) {
@@ -120,7 +135,7 @@ class StatsOverviewWidget extends BaseWidget
         foreach ([Order::class, DecorOrder::class] as $model) {
             $query = $model::query()
                 ->selectRaw('currency, SUM(total_price) as total')
-                ->where('is_paid', $isPaid)
+                ->whereIn('payment_status', $isPaid ? ['paid'] : ['pending', 'failed'])
                 ->groupBy('currency');
 
             if ($date !== null) {

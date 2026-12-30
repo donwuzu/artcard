@@ -5,6 +5,7 @@ namespace App\Filament\Admin\Resources\Portraits;
 use App\Models\Portrait;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
@@ -34,24 +35,36 @@ class PortraitResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('Portrait Details')
+                Section::make('Product Details')
                     ->schema([
 
-                        TextInput::make('title')
+                        Select::make('product_type')
+                            ->label('Product type')
+                            ->options(['portrait' => 'Portrait', 'decor' => 'Custom decor'])
+                            ->default('portrait')
                             ->required()
+                            ->visibleOn('create'),
+
+                        TextInput::make('title')
+                            ->label('Product title')
+                            ->helperText('Optional. Leave blank to use the database number, such as Portrait #1317 or Decor #45.')
                             ->maxLength(255),
 
                         FileUpload::make('image_path')
-                            ->label('Portrait Image')
+                            ->label('Product image')
                             ->image()
                             ->disk('public')
+                            ->visibility('public')
                             ->directory('portraits')
                             ->required(),
 
-                        TextInput::make('price')
-                            ->numeric()
-                            ->prefix('KES')
-                            ->required(),
+                        TextInput::make('prices.KES.tier1')
+                            ->label('Regular price (KES)')
+                            ->numeric()->step('0.01')->minValue(0)->required(),
+                        TextInput::make('prices.KES.tier2')
+                            ->label('Bulk price (KES, '.config('pricing.bulk_threshold').'+)')
+                            ->numeric()->step('0.01')->minValue(0)->required(),
+
 
                         Toggle::make('is_active')
                             ->default(true),
@@ -73,9 +86,13 @@ class PortraitResource extends Resource
                     ->disk('public'),
 
                 TextColumn::make('title')
+                    ->label('Product')
+                    ->state(fn (Portrait $record) => $record->title ?: 'Portrait #' . $record->id)
                     ->searchable(),
 
-                TextColumn::make('price')
+                TextColumn::make('prices')
+                    ->label('KES price')
+                    ->state(fn (Portrait $record) => data_get($record->prices, 'KES.tier1'))
                     ->money('KES'),
 
                 IconColumn::make('is_active')

@@ -4,14 +4,13 @@ namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\DecorOrderResource\Pages;
 use App\Models\DecorOrder;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
+use App\Support\ExchangeRateService;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Textarea;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -19,6 +18,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 
 class DecorOrderResource extends Resource
 {
@@ -36,6 +36,11 @@ class DecorOrderResource extends Resource
 
     protected static ?int $navigationSort = 2;
 
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->withCount('events');
+    }
+
     public static function form(Schema $schema): Schema
     {
         return $schema
@@ -51,6 +56,8 @@ class DecorOrderResource extends Resource
                             ->required()
                             ->maxLength(255),
 
+                        TextInput::make('customer_email')->email()->maxLength(255),
+
                         TextInput::make('location')
                             ->required()
                             ->maxLength(255),
@@ -65,24 +72,56 @@ class DecorOrderResource extends Resource
                             ->required()
                             ->columnSpanFull(),
 
+                        Textarea::make('item_snapshot')
+                            ->label('Recorded item and price snapshot')
+                            ->formatStateUsing(fn ($state): string => is_array($state) ? json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) : (string) $state)
+                            ->disabled()->dehydrated(false)->rows(10)->columnSpanFull(),
+
+                        TextInput::make('order_number')->disabled()->dehydrated(false),
+                        TextInput::make('checkout_reference')->disabled()->dehydrated(false),
+
                         TextInput::make('total_price')
                             ->numeric()
                             ->prefix(fn ($get) => static::currencySymbol($get('currency') ?: 'UGX'))
                             ->required(),
 
+                        TextInput::make('subtotal')->numeric()->required(),
+                        TextInput::make('delivery_fee')->numeric()->default(0)->required(),
+
                         Select::make('currency')
                             ->options(static::currencyOptions())
-                            ->default('UGX')
+                            ->default('KES')
                             ->required(),
 
-                        Select::make('status')
+                        Select::make('payment_status')
                             ->label('Payment Status')
                             ->options([
-                                'unpaid' => 'Unpaid',
+                                'pending' => 'Pending',
                                 'paid' => 'Paid',
+                                'failed' => 'Failed',
+                                'refunded' => 'Refunded',
+                                'cancelled' => 'Cancelled',
                             ])
-                            ->default('unpaid')
+                            ->default('pending')
                             ->required(),
+
+                        Select::make('payment_method')->options([
+                            'whatsapp_manual' => 'WhatsApp / manual',
+                            'mpesa_stk' => 'M-Pesa STK',
+                            'airtel_money' => 'Airtel Money',
+                            'manual' => 'Other manual payment',
+                        ])->default('manual')->required(),
+                        TextInput::make('payment_amount')->numeric()->disabled()->dehydrated(false),
+                        TextInput::make('payment_currency')->disabled()->dehydrated(false),
+                        TextInput::make('exchange_rate')->numeric()->disabled()->dehydrated(false),
+                        TextInput::make('rate_date')->disabled()->dehydrated(false),
+                        TextInput::make('rate_source')->disabled()->dehydrated(false),
+                        TextInput::make('payment_reference')->maxLength(255),
+                        Select::make('fulfillment_status')->options([
+                            'pending' => 'Pending', 'processing' => 'Processing', 'ready' => 'Ready',
+                            'shipped' => 'Shipped', 'completed' => 'Completed', 'cancelled' => 'Cancelled',
+                        ])->default('pending')->required(),
+                        Textarea::make('admin_notes')->rows(3)->columnSpanFull(),
                     ])
                     ->columns(2),
             ]);
@@ -96,12 +135,16 @@ class DecorOrderResource extends Resource
                     ->label('#')
                     ->sortable(),
 
+                TextColumn::make('order_number')->searchable()->copyable(),
+
                 TextColumn::make('name')
                     ->searchable()
                     ->sortable(),
 
                 TextColumn::make('phone')
                     ->searchable(),
+
+                TextColumn::make('customer_email')->searchable()->toggleable(),
 
                 TextColumn::make('location')
                     ->searchable()
@@ -116,13 +159,21 @@ class DecorOrderResource extends Resource
                     ->badge()
                     ->sortable(),
 
-                TextColumn::make('status')
+                TextColumn::make('payment_status')
                     ->label('Payment')
                     ->badge()
                     ->colors([
-                        'warning' => 'unpaid',
+                        'warning' => 'pending',
                         'success' => 'paid',
+                        'danger' => ['failed', 'refunded', 'cancelled'],
                     ]),
+
+                TextColumn::make('fulfillment_status')->badge()->toggleable(),
+                TextColumn::make('payment_method')->badge()->toggleable(),
+                TextColumn::make('payment_amount')->label('Settled amount')->formatStateUsing(fn ($state, Model $record): string => $state === null ? '—' : static::formatMoney($state, $record->payment_currency))->toggleable(),
+                TextColumn::make('exchange_rate')->label('KES rate')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('payment_reference')->copyable()->toggleable(),
+                TextColumn::make('events_count')->label('Audit events')->badge()->toggleable(),
 
                 TextColumn::make('created_at')
                     ->dateTime()
@@ -131,11 +182,19 @@ class DecorOrderResource extends Resource
             ])
             ->defaultSort('created_at', 'desc')
             ->filters([
-                SelectFilter::make('status')
+                SelectFilter::make('payment_status')
                     ->options([
-                        'unpaid' => 'Unpaid',
+                        'pending' => 'Pending',
                         'paid' => 'Paid',
+                        'failed' => 'Failed',
+                        'refunded' => 'Refunded',
+                        'cancelled' => 'Cancelled',
                     ]),
+
+                SelectFilter::make('fulfillment_status')->options([
+                    'pending' => 'Pending', 'processing' => 'Processing', 'ready' => 'Ready',
+                    'shipped' => 'Shipped', 'completed' => 'Completed', 'cancelled' => 'Cancelled',
+                ]),
 
                 SelectFilter::make('is_paid')
                     ->label('Payment')
@@ -150,12 +209,6 @@ class DecorOrderResource extends Resource
             ->actions([
                 ViewAction::make(),
                 EditAction::make(),
-                DeleteAction::make(),
-            ])
-            ->bulkActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
             ]);
     }
 
@@ -169,27 +222,26 @@ class DecorOrderResource extends Resource
         ];
     }
 
-    public static function normalizePaymentData(array $data): array
+    public static function normalizePaymentData(array $data, ?DecorOrder $record = null): array
     {
-        $data['currency'] = $data['currency'] ?? 'UGX';
-        $data['status'] = $data['status'] ?? 'unpaid';
-        $data['is_paid'] = $data['status'] === 'paid';
+        $data['currency'] = $data['currency'] ?? 'KES';
+        $data['payment_status'] = $data['payment_status'] ?? 'pending';
+        $data['status'] = $data['payment_status'] === 'paid' ? 'paid' : 'unpaid';
+        $data['is_paid'] = $data['payment_status'] === 'paid';
+        $data['paid_at'] = $data['is_paid'] ? ($data['paid_at'] ?? $record?->paid_at ?? now()) : ($record?->paid_at);
+        $data['total_price'] = (float) ($data['subtotal'] ?? $data['total_price'] ?? 0) + (float) ($data['delivery_fee'] ?? 0);
 
         return $data;
     }
 
     protected static function currencyOptions(): array
     {
-        return collect(config('pricing.currencies', []))
-            ->mapWithKeys(fn (array $settings, string $currency): array => [
-                $currency => "{$currency} ({$settings['symbol']})",
-            ])
-            ->all();
+        return app(ExchangeRateService::class)->options();
     }
 
     protected static function currencySymbol(?string $currency): string
     {
-        return config("pricing.currencies.{$currency}.symbol", $currency ?: 'UGX');
+        return app(ExchangeRateService::class)->symbol($currency ?: 'KES');
     }
 
     protected static function formatMoney(mixed $amount, ?string $currency): string

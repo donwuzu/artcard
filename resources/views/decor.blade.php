@@ -70,12 +70,7 @@
     </div>
 @endif --}}
 
-   <form id="order-form" method="POST" action="{{ route('cart.store') }}">
-
-        @csrf
-
-<input type="hidden" id="currency" name="currency" value="UGX">
-
+<div class="space-y-5">
 <!-- Currency Selector -->
 <div class="flex justify-end px-4 mb-6">
   <div class="relative">
@@ -96,10 +91,9 @@
       <select id="currency-select" 
               class="appearance-none pl-3 pr-8 py-2 text-sm font-medium bg-white cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
         
-         <option value="KES" data-flag="ke">Kenyan Shillings</option>
-        <option value="UGX" data-flag="ug" selected>Ugandan Shillings</option>
-        <option value="TZS" data-flag="tz">Tanzanian Shillings</option>
-        <option value="RWF" data-flag="rw">Rwandan Francs</option>
+        @foreach($supportedCurrencies ?? [] as $code => $label)
+          <option value="{{ $code }}" data-flag="{{ strtolower($code) }}" @selected(($detectedCurrency ?? 'KES') === $code)>{{ $label }}</option>
+        @endforeach
       </select>
 
   
@@ -156,26 +150,26 @@
 <div id="gridView" class=" px-4 py-6">
     <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
         @foreach ($decors as $decor)
-        <div class="portrait-card group flex flex-col bg-white rounded-xl shadow-lg overflow-hidden transition-all duration-300 ease-in-out hover:shadow-2xl transform hover:-translate-y-1 h-full"
+        <div class="portrait-card group flex flex-col bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden transition-all duration-300 ease-in-out hover:shadow-xl hover:border-violet-200 transform hover:-translate-y-1 h-full"
              data-id="{{ $decor->id }}"
-             data-price="{{ $decor->price }}"  {{-- Assuming this is the raw price for JS calculations --}}
-             data-name="Decor #{{ $decor->id }}">
+             data-prices="{{ json_encode($decor->prices ?? []) }}"
+             data-name="{{ $decor->title ?: 'Decor #'.$decor->id }}">
 
             <div class="relative flex-shrink-0">
-                <img src="{{ Storage::url($decor->image_path) }}"
+                <img src="{{ $decor->image_url }}"
                      alt="Decor #{{ $decor->id }}"
                      onclick="openModal(this.src)"
-                     class="cursor-pointer w-full h-56 sm:h-64 object-cover transition-transform duration-300 group-hover:scale-105">
+                     class="cursor-pointer w-full aspect-[4/5] object-cover transition-transform duration-500 group-hover:scale-[1.03]">
                 {{-- Optional: Add an overlay on hover if desired --}}
                 {{-- <div class="absolute inset-0 bg-black bg-opacity-25 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
                     <span class="text-white text-lg font-semibold">View</span>
                 </div> --}}
             </div>
 
-            <div class="p-4 flex flex-col flex-grow">
+            <div class="p-4 sm:p-5 flex flex-col flex-grow">
                 {{-- Decor Name/ID (Optional but good for context) --}}
-                <h3 class="text-md font-semibold text-gray-800 mb-2 truncate" title="Decor #{{ $decor->id }}">
-                    Decor #{{ $decor->id }}
+                <h3 class="text-base font-semibold text-slate-900 mb-2 truncate" title="{{ $decor->title ?: 'Decor #'.$decor->id }}">
+                    {{ $decor->title ?: 'Decor #'.$decor->id }}
                 </h3>
 
                  {{-- Price Display --}}
@@ -396,6 +390,7 @@
 
       <form id="order-form" method="POST" action="{{ route('cart.store') }}" class="space-y-5">
           @csrf
+          <input type="hidden" id="currency" name="currency" value="{{ $detectedCurrency ?? 'KES' }}">
           <div class="space-y-4">
               <div>
                   <label for="name" class="block text-sm font-medium text-gray-700 mb-1">Full Name *</label>
@@ -460,7 +455,7 @@
     </div>
 </div>
 
-    </form> 
+    </div>
 
 
 
@@ -493,6 +488,14 @@
 // Pricing config
 const PRICING_CONFIG = window.APP_PRICING.currencies;
 const BULK_THRESHOLD = window.APP_PRICING.bulk_threshold;
+
+function getCatalogUnitPrice(card, currency, tier, category) {
+    let prices = {};
+    try { prices = JSON.parse(card?.dataset.prices || '{}'); } catch (_) {}
+    const basePrice = Number(prices.KES?.[tier] ?? PRICING_CONFIG.KES[category][tier]);
+    const digits = Number(window.APP_CURRENCY_MINOR_UNITS[currency] ?? 2);
+    return Number((basePrice * Number(window.APP_RATES[currency] || 1)).toFixed(digits));
+}
 
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -597,22 +600,20 @@ function calculateAndUpdateUI() {
 
     const selections = JSON.parse(localStorage.getItem('decorSelections') || '{}');
 
-    const currency = localStorage.getItem('preferredCurrency') || 'UGX';
+    const currency = localStorage.getItem('preferredCurrency') || window.APP_CURRENCY || 'KES';
 
      // Count total items
     const totalUnits = Object.values(selections).reduce((sum, qty) => sum + parseInt(qty, 10), 0);
 
-    const unitPrice = totalUnits >= BULK_THRESHOLD
-        ? PRICING_CONFIG[currency].decors.tier2
-        : PRICING_CONFIG[currency].decors.tier1;
+    const tier = totalUnits >= BULK_THRESHOLD ? 'tier2' : 'tier1';
 
     const deliveryFee = totalUnits > 0
-        ? PRICING_CONFIG[currency].delivery
+        ? Number((PRICING_CONFIG.KES.delivery * Number(window.APP_RATES[currency] || 1)).toFixed(Number(window.APP_CURRENCY_MINOR_UNITS[currency] ?? 2)))
         : 0;
 
 
      // Subtotal
-    const overallSubtotal = totalUnits * unitPrice;
+    let overallSubtotal = 0;
 
 
 // Update each portrait card
@@ -620,6 +621,8 @@ function calculateAndUpdateUI() {
         const id = card.dataset.id;
         const quantity = selections[id] ? parseInt(selections[id], 10) : 0;
         const quantityInput = card.querySelector('.quantity-input');
+        const unitPrice = getCatalogUnitPrice(card, currency, tier, 'decors');
+        overallSubtotal += quantity * unitPrice;
 
         if (quantityInput) quantityInput.value = quantity;
         card.querySelector('.unit-price-display').textContent = formatPrice(unitPrice, currency);
@@ -679,9 +682,7 @@ function renderSelectionTable(selections, currency) {
     }
 
  // Choose correct unit price based on total units
-    const unitPrice = totalSelectedItems >= BULK_THRESHOLD
-        ? PRICING_CONFIG[currency].decors.tier2
-        : PRICING_CONFIG[currency].decors.tier1;
+    const tier = totalSelectedItems >= BULK_THRESHOLD ? 'tier2' : 'tier1';
 
 
     for (const id in selections) {
@@ -692,6 +693,7 @@ function renderSelectionTable(selections, currency) {
 
         const name = card ? card.dataset.name : `Decor #${id}`;
 
+        const unitPrice = getCatalogUnitPrice(card, currency, tier, 'decors');
         const subtotal = quantity * unitPrice;
 
         const row = document.createElement('tr');
@@ -857,25 +859,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Currency symbols (no conversion here anymore!)
 
-const rates = {
-  KES: { symbol: 'KSh' },
-  UGX: { symbol: 'UGX' },
-  TZS: { symbol: 'TSh' },
-  RWF: { symbol: 'FRw' },
-};
+const rates = window.APP_CURRENCY_META || {};
 
 const altNames = {
   KES: 'Kenya',
   UGX: 'Uganda',
   TZS: 'Tanzania',
-  RWF: 'Rwanda'
+  RWF: 'Rwanda',
+  USD: 'United States',
+  GBP: 'United Kingdom',
+  EUR: 'Euro area'
 };
 
 // ✅ Use only symbols for formatting
 function formatPrice(amount, currency) {
-  if (!rates[currency]) return `${amount} ${currency}`;
-  const { symbol } = rates[currency];
-  return `${symbol} ${amount.toLocaleString()}`;
+  const symbol = rates[currency] || currency;
+  return `${symbol} ${amount.toLocaleString(undefined, { maximumFractionDigits: Number(window.APP_CURRENCY_MINOR_UNITS[currency] ?? 2) })}`;
 }
 
 function updateCurrencyDisplay() {
@@ -886,16 +885,22 @@ function updateCurrencyDisplay() {
 function handleCurrencyChange() {
   const select = document.getElementById('currency-select');
   const selectedOption = select.options[select.selectedIndex];
-  const flagCode = selectedOption.getAttribute('data-flag');
   const currencyCode = select.value;
+  const flagCode = { KES: 'ke', UGX: 'ug', TZS: 'tz', RWF: 'rw', USD: 'us', GBP: 'gb', EUR: 'eu' }[currencyCode];
 
   // Save preference
   localStorage.setItem('preferredCurrency', currencyCode);
 
   // Update flag + code
-  document.getElementById('currency-flag').src = `https://flagcdn.com/w20/${flagCode}.png`;
-  document.getElementById('currency-flag').srcset = `https://flagcdn.com/w40/${flagCode}.png 2x`;
-  document.getElementById('currency-flag').alt = altNames[currencyCode] || currencyCode;
+  const flag = document.getElementById('currency-flag');
+  if (flagCode) {
+    flag.hidden = false;
+    flag.src = `https://flagcdn.com/w20/${flagCode}.png`;
+    flag.srcset = `https://flagcdn.com/w40/${flagCode}.png 2x`;
+    flag.alt = altNames[currencyCode] || currencyCode;
+  } else {
+    flag.hidden = true;
+  }
   document.getElementById('currency-code').textContent = currencyCode;
 
   // 🔑 Update hidden input (what Laravel gets)
@@ -907,11 +912,12 @@ function handleCurrencyChange() {
 
 // Init on page load
 document.addEventListener('DOMContentLoaded', () => {
-  const savedCurrency = localStorage.getItem('preferredCurrency') || 'UGX';
+  const preferred = localStorage.getItem('preferredCurrency');
+  const savedCurrency = preferred && window.APP_RATES[preferred] ? preferred : (window.APP_CURRENCY || 'KES');
   const select = document.getElementById('currency-select');
 
   // Set dropdown and hidden input
-  select.value = savedCurrency;
+  if ([...select.options].some(option => option.value === savedCurrency)) select.value = savedCurrency;
   localStorage.setItem('preferredCurrency', savedCurrency);
   document.getElementById('currency').value = savedCurrency;
 

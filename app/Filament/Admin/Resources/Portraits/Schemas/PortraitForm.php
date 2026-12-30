@@ -15,10 +15,8 @@ class PortraitForm
                 FileUpload::make('image_path')
                     ->image()
                     ->required(),
-                TextInput::make('price')
-                    ->required()
-                    ->numeric()
-                    ->prefix('$'),
+                TextInput::make('prices.KES.tier1')->label('Regular price (KES)')->numeric()->required(),
+                TextInput::make('prices.KES.tier2')->label('Bulk price (KES)')->numeric()->required(),
             ]);
     }
 }

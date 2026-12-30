@@ -28,14 +28,14 @@ class AuthenticatedSessionController extends Controller
 
     $request->session()->regenerate();
 
-    $user = $request->user();
+        $user = $request->user('web');
 
     // WHY: Role-based redirects via Spatie (no columns)
-        if ($user->hasRole('admin')) {
-            return redirect()->intended(route('admin.dashboard'));
+        if ($user->hasRole('admin', 'web')) {
+            return redirect()->intended(route('filament.admin.pages.dashboard'));
         }
 
-        if ($user->hasRole('client')) {
+        if ($user->hasRole('client', 'web')) {
             return redirect()->intended(route('home'));
         }
 

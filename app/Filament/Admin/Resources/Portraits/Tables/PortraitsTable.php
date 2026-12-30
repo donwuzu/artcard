@@ -16,8 +16,10 @@ class PortraitsTable
         return $table
             ->columns([
                 ImageColumn::make('image_path'),
-                TextColumn::make('price')
-                    ->money()
+                TextColumn::make('prices')
+                    ->label('KES price')
+                    ->state(fn ($record) => data_get($record->prices, 'KES.tier1'))
+                    ->money('KES')
                     ->sortable(),
                 TextColumn::make('created_at')
                     ->dateTime()

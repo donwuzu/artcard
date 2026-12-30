@@ -5,9 +5,15 @@ namespace App\Http\Controllers;
 use App\Models\Decor;
 use App\Models\DecorOrder;
 use App\Models\Order;
+use App\Models\PaymentAttempt;
 use App\Models\Portrait;
+use App\Support\ExchangeRateService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class CartController extends Controller
 {
@@ -15,7 +21,64 @@ class CartController extends Controller
 
     public function show()
     {
-        return view('cart.index');
+        $checkoutReference = session()->get('checkout_reference');
+
+        if (! $checkoutReference) {
+            $checkoutReference = (string) Str::ulid();
+            session()->put('checkout_reference', $checkoutReference);
+        }
+
+        return view('cart.index', compact('checkoutReference'));
+    }
+
+    public function preview(Request $request)
+    {
+        $validated = $request->validate([
+            'currency' => ['required', 'string', Rule::in(array_keys(app(ExchangeRateService::class)->current()['rates']))],
+            'portraitSelections' => ['nullable', 'json'],
+            'decorSelections' => ['nullable', 'json'],
+        ]);
+
+        $currency = $validated['currency'];
+        $portraitQuantities = $this->sanitizeSelections($validated['portraitSelections'] ?? null);
+        $decorQuantities = $this->sanitizeSelections($validated['decorSelections'] ?? null);
+        [$portraits, $portraitQuantities] = $this->onlyExistingItems(Portrait::class, $portraitQuantities);
+        [$decors, $decorQuantities] = $this->onlyExistingItems(Decor::class, $decorQuantities);
+        $threshold = (int) config('pricing.bulk_threshold', 5);
+        $portraitSummary = $this->summarizeItems($portraitQuantities, $portraits, 'portraits', $currency, $threshold);
+        $decorSummary = $this->summarizeItems($decorQuantities, $decors, 'decors', $currency, $threshold);
+        $deliveryFee = ($portraitSummary['units'] + $decorSummary['units']) > 0
+            ? app(ExchangeRateService::class)->convert(config('pricing.currencies.KES.delivery', 0), $currency)
+            : 0;
+
+        return response()->json([
+            'currency' => $currency,
+            'symbol' => app(ExchangeRateService::class)->symbol($currency),
+            'portraits' => $this->snapshotItems($portraits, $portraitQuantities, $portraitSummary, $currency),
+            'decors' => $this->snapshotItems($decors, $decorQuantities, $decorSummary, $currency),
+            'portrait_subtotal' => $portraitSummary['subtotal'],
+            'decor_subtotal' => $decorSummary['subtotal'],
+            'delivery_fee' => $deliveryFee,
+            'total' => $portraitSummary['subtotal'] + $decorSummary['subtotal'] + $deliveryFee,
+            'rate' => app(ExchangeRateService::class)->rate($currency),
+            'rate_date' => app(ExchangeRateService::class)->current()['date'],
+        ]);
+    }
+
+    public function complete(string $reference)
+    {
+        $portraits = Order::where('checkout_reference', $reference)->get();
+        $decors = DecorOrder::where('checkout_reference', $reference)->get();
+
+        abort_if($portraits->isEmpty() && $decors->isEmpty(), 404);
+
+        $orders = $portraits->concat($decors);
+
+        return view('cart.complete', [
+            'orders' => $orders,
+            'paymentAttempt' => PaymentAttempt::where('checkout_reference', $reference)->latest()->first(),
+            'whatsappUrl' => session('whatsappUrl') ?: $this->buildRecordedWhatsappUrl($orders),
+        ]);
     }
 
     public function store(Request $request)
@@ -24,17 +87,18 @@ class CartController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['required', 'string', 'max:20'],
             'location' => ['required', 'string', 'max:255'],
-            'currency' => ['nullable', 'string', 'in:KES,UGX,TZS,RWF'],
+            'currency' => ['nullable', 'string', Rule::in(array_keys(app(ExchangeRateService::class)->current()['rates']))],
+            'checkout_reference' => ['nullable', 'string', 'max:40'],
+            'email' => ['nullable', 'email', 'max:255'],
             'portraitSelections' => ['nullable', 'json'],
             'decorSelections' => ['nullable', 'json'],
             'clockSelections' => ['nullable', 'json'],
             'quantities' => ['nullable', 'array'],
         ]);
 
-        $currency = $validated['currency'] ?? 'UGX';
-        $pricing = config("pricing.currencies.{$currency}");
-
-        if (! $pricing) {
+        $currency = $validated['currency'] ?? $request->attributes->get('currency', 'KES');
+        $exchangeService = app(ExchangeRateService::class);
+        if (! $exchangeService->supports($currency)) {
             return back()->withInput()->withErrors([
                 'currency' => 'Please choose a supported currency.',
             ]);
@@ -55,6 +119,15 @@ class CartController extends Controller
             ]);
         }
 
+        $checkoutReference = $validated['checkout_reference']
+            ?? session('checkout_reference')
+            ?? (string) Str::ulid();
+
+        if (Order::where('checkout_reference', $checkoutReference)->exists()
+            || DecorOrder::where('checkout_reference', $checkoutReference)->exists()) {
+            return redirect()->route('cart.index')->with('success', 'This checkout was already recorded.');
+        }
+
         [$portraits, $portraitQuantities] = $this->onlyExistingItems(Portrait::class, $portraitQuantities);
         [$decors, $decorQuantities] = $this->onlyExistingItems(Decor::class, $decorQuantities);
 
@@ -65,53 +138,75 @@ class CartController extends Controller
         }
 
         $bulkThreshold = (int) config('pricing.bulk_threshold', 5);
-        $portraitSummary = $this->summarizeItems($portraitQuantities, $pricing['portraits'], $bulkThreshold);
-        $decorSummary = $this->summarizeItems($decorQuantities, $pricing['decors'] ?? $pricing['clocks'], $bulkThreshold);
+        $portraitSummary = $this->summarizeItems($portraitQuantities, $portraits, 'portraits', $currency, $bulkThreshold);
+        $decorSummary = $this->summarizeItems($decorQuantities, $decors, 'decors', $currency, $bulkThreshold);
 
         $deliveryFee = ((int) $portraitSummary['units'] + (int) $decorSummary['units']) > 0
-            ? (int) ($pricing['delivery'] ?? 0)
+            ? app(ExchangeRateService::class)->convert(config('pricing.currencies.KES.delivery', 0), $currency)
             : 0;
 
-        $deliveryAssigned = false;
-        $orders = [];
+        $exchangeRates = app(ExchangeRateService::class)->current();
+        $exchangeRate = round((float) ($exchangeRates['rates'][$currency] ?? 1), 8);
+        $rateDate = $exchangeRates['date'];
+        $rateSource = $exchangeRates['source'];
 
-        if ($portraitSummary['units'] > 0) {
-            $portraitTotal = $portraitSummary['subtotal'] + $deliveryFee;
-            $deliveryAssigned = true;
+        try {
+            $orders = DB::transaction(function () use ($validated, $request, $currency, $checkoutReference, $portraits, $decors, $portraitQuantities, $decorQuantities, $portraitSummary, $decorSummary, $deliveryFee, $exchangeRate, $rateDate, $rateSource): array {
+            $orders = [];
+            $email = $validated['email'] ?? null;
 
-            $orders['portraits'] = Order::create([
-                'name' => $validated['name'],
-                'phone' => $validated['phone'],
-                'location' => $validated['location'],
-                'user_id' => $request->user()?->id,
-                'items' => $portraitQuantities,
-                'total_price' => $portraitTotal,
-                'currency' => $currency,
-                'status' => 'unpaid',
-                'is_paid' => false,
-            ]);
-        }
+            if ($portraitSummary['units'] > 0) {
+                $orders['portraits'] = Order::create([
+                    'name' => $validated['name'], 'phone' => $validated['phone'], 'location' => $validated['location'],
+                    'customer_email' => $email, 'user_id' => $request->user()?->id,
+                    'items' => $portraitQuantities,
+                    'item_snapshot' => $this->snapshotItems($portraits, $portraitQuantities, $portraitSummary, $currency),
+                    'subtotal' => $portraitSummary['subtotal'], 'delivery_fee' => $deliveryFee,
+                    'total_price' => $portraitSummary['subtotal'] + $deliveryFee,
+                    'currency' => $currency, 'status' => 'unpaid', 'is_paid' => false,
+                    'exchange_rate' => $exchangeRate, 'rate_date' => $rateDate,
+                    'rate_source' => $rateSource,
+                    'checkout_reference' => $checkoutReference,
+                    'order_number' => 'P-'.strtoupper((string) Str::ulid()),
+                    'payment_method' => 'whatsapp_manual', 'payment_status' => 'pending',
+                    'fulfillment_status' => 'pending',
+                ]);
+            }
 
-        if ($decorSummary['units'] > 0) {
-            $decorTotal = $decorSummary['subtotal'] + ($deliveryAssigned ? 0 : $deliveryFee);
+            if ($decorSummary['units'] > 0) {
+                $decorDelivery = $portraitSummary['units'] > 0 ? 0 : $deliveryFee;
+                $orders['decor'] = DecorOrder::create([
+                    'name' => $validated['name'], 'phone' => $validated['phone'], 'location' => $validated['location'],
+                    'customer_email' => $email, 'user_id' => $request->user()?->id,
+                    'items' => $decorQuantities,
+                    'item_snapshot' => $this->snapshotItems($decors, $decorQuantities, $decorSummary, $currency),
+                    'subtotal' => $decorSummary['subtotal'], 'delivery_fee' => $decorDelivery,
+                    'total_price' => $decorSummary['subtotal'] + $decorDelivery,
+                    'currency' => $currency, 'status' => 'unpaid', 'is_paid' => false,
+                    'exchange_rate' => $exchangeRate, 'rate_date' => $rateDate,
+                    'rate_source' => $rateSource,
+                    'checkout_reference' => $checkoutReference,
+                    'order_number' => 'D-'.strtoupper((string) Str::ulid()),
+                    'payment_method' => 'whatsapp_manual', 'payment_status' => 'pending',
+                    'fulfillment_status' => 'pending',
+                ]);
+            }
 
-            $orders['decor'] = DecorOrder::create([
-                'name' => $validated['name'],
-                'phone' => $validated['phone'],
-                'location' => $validated['location'],
-                'user_id' => $request->user()?->id,
-                'items' => $decorQuantities,
-                'total_price' => $decorTotal,
-                'currency' => $currency,
-                'status' => 'unpaid',
-                'is_paid' => false,
-            ]);
+                return $orders;
+            });
+        } catch (QueryException $exception) {
+            if ($exception->getCode() === '23505') {
+                return redirect()->route('cart.index')->with('success', 'This checkout was already recorded.');
+            }
+
+            throw $exception;
         }
 
         $whatsappUrl = $this->buildWhatsappUrl(
             customer: $validated,
+            orders: $orders,
             currency: $currency,
-            symbol: $pricing['symbol'] ?? $currency,
+            symbol: $exchangeService->symbol($currency),
             portraits: $portraits,
             portraitQuantities: $portraitQuantities,
             portraitSummary: $portraitSummary,
@@ -121,10 +216,59 @@ class CartController extends Controller
             deliveryFee: $deliveryFee
         );
 
-        session()->flash('success', 'Order placed! Redirecting to WhatsApp.');
+        session()->flash('success', 'Your order has been recorded. Choose a mobile money prompt or continue to WhatsApp.');
         session()->flash('created_orders', collect($orders)->map(fn ($order) => $order->getKey())->all());
+        session()->flash('whatsappUrl', $whatsappUrl);
+        session()->forget('checkout_reference');
 
-        return redirect()->away($whatsappUrl);
+        return redirect()->route('checkout.complete', ['reference' => $checkoutReference]);
+    }
+
+    private function snapshotItems(Collection $items, array $quantities, array $summary, string $currency): array
+    {
+        $byId = $items->keyBy('id');
+        $snapshot = [];
+
+        foreach ($quantities as $id => $quantity) {
+            $item = $byId->get($id);
+            $line = $summary['line_items'][$id] ?? ['unit_price' => 0, 'subtotal' => 0];
+            $snapshot[] = [
+                'product_id' => (int) $id,
+                'title' => $item?->title ?: (($item instanceof Decor ? 'Decor #' : 'Portrait #').$id),
+                'quantity' => (int) $quantity,
+                'currency' => $currency,
+                'unit_price' => (float) $line['unit_price'],
+                'line_total' => (float) $line['subtotal'],
+                'base_currency' => 'KES',
+                'base_unit_price' => (float) $line['base_unit_price'],
+                'exchange_rate' => (float) $line['exchange_rate'],
+                'rate_source' => $line['rate_source'],
+                'image_path' => $item?->image_path,
+            ];
+        }
+
+        return $snapshot;
+    }
+
+    private function buildRecordedWhatsappUrl($orders): string
+    {
+        $first = $orders->first();
+        $message = "*ARTCARD ORDER CONFIRMATION*\n";
+        $message .= "Customer: {$first->name}\nPhone: {$first->phone}\nLocation: {$first->location}\n\n";
+
+        foreach ($orders as $order) {
+            $message .= "*{$order->order_number}*\n";
+
+            foreach ($order->item_snapshot ?? [] as $item) {
+                $message .= "{$item['title']} x {$item['quantity']} — {$order->currency} ".$this->formatMoney($item['line_total'])."\n";
+            }
+
+            $message .= "Total: {$order->currency} ".$this->formatMoney($order->total_price)."\n\n";
+        }
+
+        $phone = config('services.whatsapp.orders_phone', '256781716748');
+
+        return "https://wa.me/{$phone}?text=".rawurlencode($message);
     }
 
     private function sanitizeSelections(?string $jsonSelections, array $fallbackSelections = []): array
@@ -177,22 +321,39 @@ class CartController extends Controller
         ];
     }
 
-    private function summarizeItems(array $quantities, array $pricing, int $bulkThreshold): array
+    private function summarizeItems(array $quantities, Collection $items, string $category, string $currency, int $bulkThreshold): array
     {
         $units = array_sum($quantities);
-        $unitPrice = $units >= $bulkThreshold
-            ? (int) $pricing['tier2']
-            : (int) $pricing['tier1'];
+        $tier = $units >= $bulkThreshold ? 'tier2' : 'tier1';
+        $itemsById = $items->keyBy('id');
+        $lines = [];
+        $subtotal = 0;
+
+        foreach ($quantities as $id => $quantity) {
+            $baseUnitPrice = (float) (data_get($itemsById->get($id)?->prices, "KES.{$tier}") ?? config("pricing.currencies.KES.{$category}.{$tier}", 0));
+            $exchange = app(ExchangeRateService::class);
+            $unitPrice = $exchange->convert($baseUnitPrice, $currency);
+            $lines[$id] = [
+                'unit_price' => $unitPrice,
+                'base_unit_price' => $baseUnitPrice,
+                'exchange_rate' => $exchange->rate($currency),
+                'rate_source' => $exchange->current()['source'],
+                'subtotal' => $quantity * $unitPrice,
+            ];
+            $subtotal += $lines[$id]['subtotal'];
+        }
 
         return [
             'units' => $units,
-            'unit_price' => $unitPrice,
-            'subtotal' => $units * $unitPrice,
+            'unit_price' => $lines ? reset($lines)['unit_price'] : 0,
+            'line_items' => $lines,
+            'subtotal' => $subtotal,
         ];
     }
 
     private function buildWhatsappUrl(
         array $customer,
+        array $orders,
         string $currency,
         string $symbol,
         Collection $portraits,
@@ -201,13 +362,14 @@ class CartController extends Controller
         Collection $decors,
         array $decorQuantities,
         array $decorSummary,
-        int $deliveryFee
+        float $deliveryFee
     ): string {
         $message = "*NEW ARTCARD ORDER*\n\n";
         $message .= "*Customer Details*\n";
         $message .= "Name: {$customer['name']}\n";
         $message .= "Phone: {$customer['phone']}\n";
         $message .= "Location: {$customer['location']}\n\n";
+        $message .= "Order reference(s): ".collect($orders)->pluck('order_number')->implode(', ')."\n\n";
 
         if (! empty($portraitQuantities)) {
             $message .= $this->formatOrderSection(
@@ -235,9 +397,9 @@ class CartController extends Controller
         $total = $subtotal + $deliveryFee;
 
         $message .= "*Totals*\n";
-        $message .= "Subtotal: {$symbol} ".number_format($subtotal)."\n";
-        $message .= "Delivery: {$symbol} ".number_format($deliveryFee)."\n";
-        $message .= "*TOTAL DUE: {$symbol} ".number_format($total)."*\n";
+        $message .= "Subtotal: {$symbol} ".$this->formatMoney($subtotal)."\n";
+        $message .= "Delivery: {$symbol} ".$this->formatMoney($deliveryFee)."\n";
+        $message .= "*TOTAL DUE: {$symbol} ".$this->formatMoney($total)."*\n";
         $message .= "Currency: {$currency}\n";
         $message .= 'Order Time: '.now('Africa/Nairobi')->format('Y-m-d h:i A');
 
@@ -260,12 +422,17 @@ class CartController extends Controller
         foreach ($quantities as $id => $qty) {
             $item = $itemsById->get($id);
             $name = $item?->title ?: ($item?->name ?: "{$label} #{$id}");
-            $message .= "{$name} x {$qty}\n";
+            $line = $summary['line_items'][$id] ?? ['unit_price' => $summary['unit_price'], 'subtotal' => $qty * $summary['unit_price']];
+            $message .= "{$name} x {$qty} — {$symbol} ".$this->formatMoney($line['unit_price'])." each; {$symbol} ".$this->formatMoney($line['subtotal'])."\n";
         }
 
-        $message .= "Unit Price: {$symbol} ".number_format($summary['unit_price'])."\n";
-        $message .= "Subtotal: {$symbol} ".number_format($summary['subtotal'])."\n\n";
+        $message .= "Subtotal: {$symbol} ".$this->formatMoney($summary['subtotal'])."\n\n";
 
         return $message;
+    }
+
+    private function formatMoney(float|int $amount): string
+    {
+        return number_format((float) $amount, floor((float) $amount) === (float) $amount ? 0 : 2);
     }
 }

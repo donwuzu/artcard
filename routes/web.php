@@ -40,6 +40,18 @@ Route::get('/sample-decor', [App\Http\Controllers\SampleDecorController::class, 
 
 Route::get('/cart', [App\Http\Controllers\CartController::class, 'show'])->name('cart.index');
 Route::post('/cart', [App\Http\Controllers\CartController::class, 'store'])->name('cart.store');
+Route::post('/cart/preview', [App\Http\Controllers\CartController::class, 'preview'])->name('cart.preview');
+Route::post('/currency', fn () => back())->name('currency.update');
+Route::get('/checkout/complete/{reference}', [App\Http\Controllers\CartController::class, 'complete'])->name('checkout.complete');
+Route::post('/checkout/{reference}/payment', [App\Http\Controllers\PaymentController::class, 'initiate'])
+    ->middleware('throttle:10,1')->name('payments.initiate');
+Route::post('/payments/mpesa/callback', [App\Http\Controllers\PaymentController::class, 'mpesaCallback'])
+    ->middleware('signed')->name('payments.mpesa.callback');
+Route::post('/payments/airtel/callback', [App\Http\Controllers\PaymentController::class, 'airtelCallback'])
+    ->name('payments.airtel.callback');
+
+Route::middleware(['auth:web', 'role:admin,web'])->get('/admin/accounting/orders.csv', App\Http\Controllers\Admin\OrderAccountingExportController::class)
+    ->name('admin.accounting.orders.export');
 Route::post('/checkout', [App\Http\Controllers\CartController::class, 'store'])->name('order.store');
 
 Route::post('/decor-order', [App\Http\Controllers\CartController::class, 'store'])

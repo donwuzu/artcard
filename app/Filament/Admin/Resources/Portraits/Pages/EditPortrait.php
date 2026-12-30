@@ -16,4 +16,5 @@ class EditPortrait extends EditRecord
             DeleteAction::make(),
         ];
     }
+
 }
