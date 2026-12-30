@@ -78,37 +78,33 @@
 
 
 
-  <form id="order-form" method="POST" action="{{ route('order.store') }}" class="space-y-5">
-    @csrf
-<input type="hidden" id="currency" name="currency" value="KES">
-
+<div class="space-y-5">
 <!-- Currency Selector -->
 <div class="flex justify-end px-4 mb-6">
   <div class="relative">
     <label for="currency-select" class="sr-only">Currency</label>
     <div class="flex items-center border border-gray-300 rounded-lg bg-white shadow-sm overflow-hidden hover:shadow-md transition-shadow duration-200">
+      
       <!-- Current Flag and Code -->
       <div id="current-flag" class="flex items-center px-3 py-2 bg-gray-50 border-r border-gray-200">
-        <img id="currency-flag" src="https://flagcdn.com/w20/ke.png" 
-             srcset="https://flagcdn.com/w40/ke.png 2x"
+        <img id="currency-flag" 
+             src="https://flagcdn.com/w20/ug.png"
+             srcset="https://flagcdn.com/w40/ug.png 2x"
              width="20"
              height="15"
-             alt="Kenya"
+             alt="Uganda"
              class="mr-2 rounded-sm">
-        <span id="currency-code" class="text-sm font-medium">KES</span>
+        <span id="currency-code" class="text-sm font-medium">UGX</span>
       </div>
 
       <!-- Select Dropdown -->
       <select id="currency-select" 
               class="appearance-none pl-3 pr-8 py-2 text-sm font-medium bg-white cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
         
-         <option value="KES" data-flag="ke" selected>Kenyan Shillings</option>
-        <option value="UGX" data-flag="ug">Ugandan Shillings</option>
-        <option value="TZS" data-flag="tz">Tanzanian Shillings</option>
-        <option value="RWF" data-flag="rw">Rwandan Francs</option>
+        @foreach($supportedCurrencies ?? [] as $code => $label)
+          <option value="{{ $code }}" data-flag="{{ strtolower($code) }}" @selected(($detectedCurrency ?? 'KES') === $code)>{{ $label }}</option>
+        @endforeach
       </select>
-
-  
 
     </div>
   </div>
@@ -163,31 +159,32 @@
 <div id="gridView" class=" px-4 py-6">
     <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
         @foreach ($portraits as $portrait)
-        <div class="portrait-card group flex flex-col bg-white rounded-xl shadow-lg overflow-hidden transition-all duration-300 ease-in-out hover:shadow-2xl transform hover:-translate-y-1 h-full"
+        <div class="portrait-card group flex flex-col bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden transition-all duration-300 ease-in-out hover:shadow-xl hover:border-emerald-200 transform hover:-translate-y-1 h-full"
              data-id="{{ $portrait->id }}"
-             data-price="{{ $portrait->price }}"  {{-- Assuming this is the raw price for JS calculations --}}
-             data-name="Portrait #{{ $portrait->id }}">
+             data-prices="{{ json_encode($portrait->prices ?? []) }}"
+             data-name="{{ $portrait->title ?: 'Portrait #'.$portrait->id }}">
 
             <div class="relative flex-shrink-0">
-                <img src="{{ Storage::url($portrait->image_path) }}"
+                <img src="{{ $portrait->image_url }}"
                      alt="Portrait #{{ $portrait->id }}"
                      onclick="openModal(this.src)"
-                     class="cursor-pointer w-full h-56 sm:h-64 object-cover transition-transform duration-300 group-hover:scale-105">
+                     class="cursor-pointer w-full aspect-[4/5] object-cover transition-transform duration-500 group-hover:scale-[1.03]">
                 {{-- Optional: Add an overlay on hover if desired --}}
                 {{-- <div class="absolute inset-0 bg-black bg-opacity-25 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
                     <span class="text-white text-lg font-semibold">View</span>
                 </div> --}}
             </div>
 
-            <div class="p-4 flex flex-col flex-grow">
+            <div class="p-4 sm:p-5 flex flex-col flex-grow">
                 {{-- Portrait Name/ID (Optional but good for context) --}}
-                <h3 class="text-md font-semibold text-gray-800 mb-2 truncate" title="Portrait #{{ $portrait->id }}">
-                    Portrait #{{ $portrait->id }}
+                <h3 class="text-base font-semibold text-slate-900 mb-2 truncate" title="{{ $portrait->title ?: 'Portrait #'.$portrait->id }}">
+                    {{ $portrait->title ?: 'Portrait #'.$portrait->id }}
                 </h3>
 
                 {{-- Price Display --}}
                 <p class="text-sm text-gray-700 mb-3">
-                    Price: <span class="unit-price-display font-bold text-indigo-600">KSh 250</span> {{-- Or use {{ $portrait->formatted_price }} if available --}}
+                    Price: <span class="unit-price-display font-bold text-indigo-600"></span>
+                             {{-- Or use {{ $portrait->formatted_price }} if available --}}
                 </p>
 
                 {{-- Spacer to push subsequent content to bottom --}}
@@ -241,7 +238,7 @@
 
 
 
-<!-- Updated Carousel View -->
+
 
 
 <!-- Shared Styles -->
@@ -272,9 +269,9 @@
 <button onclick="closeModal()" 
         class="absolute top-4 right-4 sm:top-6 sm:right-6 p-2 rounded-full bg-black/30 hover:bg-black/50 transition-all duration-200 z-50 cursor-pointer">
   <!-- Visible X icon with reliable sizing -->
-  <div class="relative h-8 w-8 sm:h-10 sm:w-10 flex items-center justify-center">
+<div class="relative h-8 w-8 sm:h-10 sm:w-10 flex items-center justify-center bg-red-500 hover:bg-red-300 transition-colors duration-200">
     <svg xmlns="http://www.w3.org/2000/svg" 
-         class="absolute h-full w-full text-white hover:text-red-300 transition-colors duration-200" 
+         class="absolute h-full w-full text-white" 
          viewBox="0 0 24 24" 
          fill="none" 
          stroke="currentColor" 
@@ -284,7 +281,7 @@
       <line x1="18" y1="6" x2="6" y2="18"></line>
       <line x1="6" y1="6" x2="18" y2="18"></line>
     </svg>
-  </div>
+</div>
   <span class="sr-only">Close modal</span>
 </button>
     <img id="fullscreenImage" src="" 
@@ -400,8 +397,9 @@
 
       <h2 id="modal-heading" class="text-2xl font-bold text-gray-900 mb-4 text-center">Enter Your Details</h2>
 
-     <form id="order-form" method="POST" action="{{ route('order.store') }}" class="space-y-5">
+     <form id="order-form" method="POST" action="{{ route('cart.store') }}" class="space-y-5">
          @csrf
+         <input type="hidden" id="currency" name="currency" value="{{ $detectedCurrency ?? 'KES' }}">
          <div class="space-y-4">
               <div>
                   <label for="name" class="block text-sm font-medium text-gray-700 mb-1">Full Name *</label>
@@ -457,7 +455,7 @@
 
 
 <!-- Notification Banner -->
-<div id="notification-banner" class="hidden fixed top-4 left-1/2 transform -translate-x-1/2 bg-white px-6 py-4 rounded-lg shadow-lg z-50 border border-green-900/20">
+<div id="notification-banner" class="hidden fixed top-4 left-1/2 transform -translate-x-1/2 bg-green-300 px-8 py-6 rounded-lg shadow-sm z-50 border border-green-900/20 transition-opacity duration-500">
     <div class="flex items-center space-x-3">
         <svg class="h-20 w-20 text-green-900" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
@@ -466,7 +464,8 @@
     </div>
 </div>
 
-    </form> 
+
+    </div>
 
 
 
@@ -488,9 +487,25 @@
     </span>
 </div>
 
+<script>
+    window.APP_PRICING = @json(config('pricing'));
+</script>
 
 <script>
-window.addEventListener('DOMContentLoaded', () => {
+
+// ✅ Pricing Must be FIRST inside main JS
+    const PRICING_CONFIG = window.APP_PRICING.currencies;
+    const BULK_THRESHOLD = window.APP_PRICING.bulk_threshold;
+
+    function getCatalogUnitPrice(card, currency, tier, category) {
+        let prices = {};
+        try { prices = JSON.parse(card?.dataset.prices || '{}'); } catch (_) {}
+        const basePrice = Number(prices.KES?.[tier] ?? PRICING_CONFIG.KES[category][tier]);
+        const digits = Number(window.APP_CURRENCY_MINOR_UNITS[currency] ?? 2);
+        return Number((basePrice * Number(window.APP_RATES[currency] || 1)).toFixed(digits));
+    }
+
+document.addEventListener('DOMContentLoaded', () => {
     const selections = JSON.parse(localStorage.getItem('portraitSelections') || '{}');
 
     document.querySelectorAll('.quantity-input').forEach(input => {
@@ -543,100 +558,11 @@ window.addEventListener('DOMContentLoaded', () => {
         document.getElementById('notification-banner')?.classList.remove('hidden');
     });
 
-    // Only keep this if you’re doing AJAX pagination
-     setupAjaxPagination();
+  
 });
 
 
-function setupAjaxPagination() {
-    document.querySelectorAll('.pagination a').forEach(link => {
-        link.addEventListener('click', function(e) {
-            e.preventDefault();
-            fetchPortraits(this.href);
-        });
-    });
-}
 
-function setupAjaxPagination() {
-    document.querySelectorAll('.pagination a').forEach(link => {
-        link.addEventListener('click', function(e) {
-            e.preventDefault();
-            fetchPortraits(this.href);
-        });
-    });
-}
-
-function fetchPortraits(url) {
-    saveCurrentSelections();
-
-    fetch(url)
-        .then(response => response.text())
-        .then(html => {
-            const parser = new DOMParser();
-            const doc = parser.parseFromString(html, 'text/html');
-
-            // Replace grid view with newly fetched HTML
-            const newGridView = doc.getElementById('gridView');
-            if (newGridView) {
-                document.getElementById('gridView').outerHTML = newGridView.outerHTML;
-            }
-
-            // Replace pagination controls
-            const newPagination = doc.querySelector('.pagination');
-            if (newPagination) {
-                document.querySelector('.pagination').outerHTML = newPagination.outerHTML;
-            }
-
-            // Restore selected quantities from localStorage
-            const selections = JSON.parse(localStorage.getItem('portraitSelections') || '{}');
-            document.querySelectorAll('.quantity-input').forEach(input => {
-                const id = input.name.match(/\[(\d+)\]/)[1];
-                if (selections[id]) {
-                    input.value = selections[id];
-                }
-            });
-
-            calculateAndUpdateUI();
-            setupAjaxPagination(); // Re-bind pagination links
-        });
-}
-
-function saveCurrentSelections() {
-    const selections = {};
-    document.querySelectorAll('.quantity-input').forEach(input => {
-        const id = input.name.match(/\[(\d+)\]/)[1];
-        const value = parseInt(input.value, 10);
-        if (value > 0) {
-            selections[id] = value;
-        }
-    });
-    localStorage.setItem('portraitSelections', JSON.stringify(selections));
-}
-
-function updateSubtotal(card) {
-  const quantityInput = card.querySelector('.quantity-input');
-  const quantity = parseInt(quantityInput.value) || 0;
-  const price = parseFloat(card.dataset.price) || 250;
-
-  // Get current currency + rate
-  const currency = localStorage.getItem('preferredCurrency') || 'KES';
-  const rate = rates[currency]?.rate || 1;
-
-  const subtotal = quantity * (price * rate);
-
-  card.querySelector('.subtotal').textContent = formatPrice(subtotal, currency);
-}
-
-
-
-
-
-
-function scrollCarousel(direction) {
-    const carousel = document.getElementById('portraitCarousel');
-    const scrollAmount = carousel.clientWidth * 0.8 * direction;
-    carousel.scrollBy({ left: scrollAmount, behavior: 'smooth' });
-}
 
 //fullscreenImage
  function openModal(src) {
@@ -675,35 +601,31 @@ function scrollCarousel(direction) {
   function calculateAndUpdateUI() {
     const selections = JSON.parse(localStorage.getItem('portraitSelections') || '{}');
 
-    // Pricing table (must match backend)
-    const pricing = {
-        KES: { tier1: 250,   tier2: 190,   delivery: 300 },
-        UGX: { tier1: 20000, tier2: 15000, delivery: 10000 },
-        TZS: { tier1: 5000,  tier2: 4000,  delivery: 3000 },
-        RWF: { tier1: 2500,  tier2: 2000,  delivery: 1500 },
-    };
+   
 
-    const currency = localStorage.getItem('preferredCurrency') || 'KES';
+    const currency = localStorage.getItem('preferredCurrency') || window.APP_CURRENCY || 'KES';
+
 
     // Count total items
     const totalUnits = Object.values(selections).reduce((sum, qty) => sum + parseInt(qty, 10), 0);
 
-    // Pick correct unit price (tier1 or tier2)
-    const unitPrice = totalUnits >= 5
-        ? pricing[currency].tier2
-        : pricing[currency].tier1;
+    const tier = totalUnits >= BULK_THRESHOLD ? 'tier2' : 'tier1';
 
-    // Delivery fee (0 if no items)
-    const deliveryFee = totalUnits > 0 ? pricing[currency].delivery : 0;
+    const deliveryFee = totalUnits > 0
+        ? Number((PRICING_CONFIG.KES.delivery * Number(window.APP_RATES[currency] || 1)).toFixed(Number(window.APP_CURRENCY_MINOR_UNITS[currency] ?? 2)))
+        : 0;
+
 
     // Subtotal
-    const overallSubtotal = totalUnits * unitPrice;
+    let overallSubtotal = 0;
 
     // Update each portrait card
     document.querySelectorAll('.portrait-card').forEach(card => {
         const id = card.dataset.id;
         const quantity = selections[id] ? parseInt(selections[id], 10) : 0;
         const quantityInput = card.querySelector('.quantity-input');
+        const unitPrice = getCatalogUnitPrice(card, currency, tier, 'portraits');
+        overallSubtotal += quantity * unitPrice;
 
         if (quantityInput) quantityInput.value = quantity;
         card.querySelector('.unit-price-display').textContent = formatPrice(unitPrice, currency);
@@ -735,46 +657,7 @@ function showSuccessBanner() {
     }, 5000);
 }
 
-function setupInitialViewToggle() {
-    const gridView = document.getElementById('gridView');
-    const carouselView = document.getElementById('carouselView');
-    const carouselBtn = document.getElementById('carouselViewBtn');
-    const gridBtn = document.getElementById('gridViewBtn');
 
-    if (!gridView || !carouselView || !carouselBtn || !gridBtn) return;
-
-    // --- MODIFIED SECTION: Set Grid View as the default ---
-
-    // 1. Show the grid view and hide the carousel view
-    gridView.classList.remove('hidden');
-    carouselView.classList.add('hidden');
-
-    // 2. Set the grid button to the "active" state
-    gridBtn.classList.add('bg-green-600', 'text-white');
-    gridBtn.classList.remove('bg-green-100', 'text-green-700');
-
-    // 3. Set the carousel button to the "inactive" state
-    carouselBtn.classList.add('bg-green-100', 'text-green-700');
-    carouselBtn.classList.remove('bg-green-600', 'text-white');
-
-    gridBtn.addEventListener('click', () => {
-        gridView.classList.remove('hidden');
-        carouselView.classList.add('hidden');
-        gridBtn.classList.add('bg-green-600', 'text-white');
-        gridBtn.classList.remove('bg-green-100', 'text-green-700');
-        carouselBtn.classList.add('bg-green-100', 'text-green-700');
-        carouselBtn.classList.remove('bg-green-600', 'text-white');
-    });
-
-    carouselBtn.addEventListener('click', () => {
-        carouselView.classList.remove('hidden');
-        gridView.classList.add('hidden');
-        carouselBtn.classList.add('bg-green-600', 'text-white');
-        carouselBtn.classList.remove('bg-green-100', 'text-green-700');
-        gridBtn.classList.add('bg-green-100', 'text-green-700');
-        gridBtn.classList.remove('bg-green-600', 'text-white');
-    });
-}
 
 
 function renderSelectionTable(selections, currency) {
@@ -790,29 +673,22 @@ function renderSelectionTable(selections, currency) {
         return;
     }
 
-    // Pricing table (same as backend)
-    const pricing = {
-        KES: { tier1: 250,   tier2: 190,   delivery: 300 },
-        UGX: { tier1: 20000, tier2: 15000, delivery: 10000 },
-        TZS: { tier1: 5000,  tier2: 4000,  delivery: 3000 },
-        RWF: { tier1: 2500,  tier2: 2000,  delivery: 1500 },
-    };
-
+  
     // Count total units first (to decide tier)
     for (const id in selections) {
         totalSelectedItems += parseInt(selections[id], 10);
     }
 
     // Choose correct unit price based on total units
-    const unitPrice = totalSelectedItems >= 5 
-        ? pricing[currency].tier2 
-        : pricing[currency].tier1;
+    const tier = totalSelectedItems >= BULK_THRESHOLD ? 'tier2' : 'tier1';
+
 
     // Build table rows
     for (const id in selections) {
         const quantity = parseInt(selections[id], 10);
         const card = document.querySelector(`.portrait-card[data-id="${id}"]`);
         const name = card ? card.dataset.name : `Portrait #${id}`;
+        const unitPrice = getCatalogUnitPrice(card, currency, tier, 'portraits');
         const subtotal = quantity * unitPrice;
 
         const row = document.createElement('tr');
@@ -871,6 +747,9 @@ function updateQuantity(button, change) {
     // Call the main UI function to redraw everything consistently based on the new state.
     calculateAndUpdateUI();
 }
+
+// HERE
+
 
 document.addEventListener('DOMContentLoaded', () => {
 
@@ -964,25 +843,22 @@ document.addEventListener('DOMContentLoaded', () => {
 }
 
 // Currency symbols (no conversion here anymore!)
-const rates = {
-  KES: { symbol: 'KSh' },
-  UGX: { symbol: 'UGX' },
-  TZS: { symbol: 'TSh' },
-  RWF: { symbol: 'FRw' },
-};
+const rates = window.APP_CURRENCY_META || {};
 
 const altNames = {
   KES: 'Kenya',
   UGX: 'Uganda',
   TZS: 'Tanzania',
-  RWF: 'Rwanda'
+  RWF: 'Rwanda',
+  USD: 'United States',
+  GBP: 'United Kingdom',
+  EUR: 'Euro area'
 };
 
 // ✅ Use only symbols for formatting
 function formatPrice(amount, currency) {
-  if (!rates[currency]) return `${amount} ${currency}`;
-  const { symbol } = rates[currency];
-  return `${symbol} ${amount.toLocaleString()}`;
+  const symbol = rates[currency] || currency;
+  return `${symbol} ${amount.toLocaleString(undefined, { maximumFractionDigits: Number(window.APP_CURRENCY_MINOR_UNITS[currency] ?? 2) })}`;
 }
 
 function updateCurrencyDisplay() {
@@ -993,16 +869,22 @@ function updateCurrencyDisplay() {
 function handleCurrencyChange() {
   const select = document.getElementById('currency-select');
   const selectedOption = select.options[select.selectedIndex];
-  const flagCode = selectedOption.getAttribute('data-flag');
   const currencyCode = select.value;
+  const flagCode = { KES: 'ke', UGX: 'ug', TZS: 'tz', RWF: 'rw', USD: 'us', GBP: 'gb', EUR: 'eu' }[currencyCode];
 
   // Save preference
   localStorage.setItem('preferredCurrency', currencyCode);
 
   // Update flag + code
-  document.getElementById('currency-flag').src = `https://flagcdn.com/w20/${flagCode}.png`;
-  document.getElementById('currency-flag').srcset = `https://flagcdn.com/w40/${flagCode}.png 2x`;
-  document.getElementById('currency-flag').alt = altNames[currencyCode] || currencyCode;
+  const flag = document.getElementById('currency-flag');
+  if (flagCode) {
+    flag.hidden = false;
+    flag.src = `https://flagcdn.com/w20/${flagCode}.png`;
+    flag.srcset = `https://flagcdn.com/w40/${flagCode}.png 2x`;
+    flag.alt = altNames[currencyCode] || currencyCode;
+  } else {
+    flag.hidden = true;
+  }
   document.getElementById('currency-code').textContent = currencyCode;
 
   // 🔑 Update hidden input (what Laravel gets)
@@ -1013,12 +895,14 @@ function handleCurrencyChange() {
 }
 
 // Init on page load
-window.addEventListener('DOMContentLoaded', () => {
-  const savedCurrency = localStorage.getItem('preferredCurrency') || 'KES';
+document.addEventListener('DOMContentLoaded', () => {
+  const preferred = localStorage.getItem('preferredCurrency');
+  const savedCurrency = preferred && window.APP_RATES[preferred] ? preferred : (window.APP_CURRENCY || 'KES');
   const select = document.getElementById('currency-select');
 
   // Set dropdown and hidden input
-  select.value = savedCurrency;
+  if ([...select.options].some(option => option.value === savedCurrency)) select.value = savedCurrency;
+  localStorage.setItem('preferredCurrency', savedCurrency);
   document.getElementById('currency').value = savedCurrency;
 
   // Update UI

@@ -27,41 +27,18 @@ class PortraitController extends Controller
         'price' => 'required|numeric|min:0',
     ]);
 
-    $file = $request->file('portrait');
-    $mime = $file->getMimeType();
-
-    // Generate unique filename
-    $filename = uniqid() . '.jpg'; // or .webp
-
-    // Load the image using native PHP
-    $src = match (true) {
-        str_contains($mime, 'jpeg') => imagecreatefromjpeg($file->getPathname()),
-        str_contains($mime, 'png')  => imagecreatefrompng($file->getPathname()),
-        str_contains($mime, 'webp') => imagecreatefromwebp($file->getPathname()),
-        default => abort(415, 'Unsupported image type.'),
-    };
-
-    // Resize to 1200px width (keep aspect ratio)
-    $originalWidth = imagesx($src);
-    $originalHeight = imagesy($src);
-    $newWidth = 1200;
-    $newHeight = intval(($newWidth / $originalWidth) * $originalHeight);
-
-    $resized = imagecreatetruecolor($newWidth, $newHeight);
-    imagecopyresampled($resized, $src, 0, 0, 0, 0, $newWidth, $newHeight, $originalWidth, $originalHeight);
-
-    // Save resized image to final path
-    $savePath = '/home1/artcardc/public_html/storage/portraits/' . $filename;
-    imagejpeg($resized, $savePath, 75); // Save as JPEG (75% quality)
-
-    // Clean up memory
-    imagedestroy($src);
-    imagedestroy($resized);
+    $imagePath = $request->file('portrait')->store('portraits', 'public');
+    $prices = [
+        'KES' => [
+            'tier1' => (float) $request->price,
+            'tier2' => (float) config('pricing.currencies.KES.portraits.tier2'),
+        ],
+    ];
 
     // Save DB entry
     Portrait::create([
-        'image_path' => 'portraits/' . $filename,
-        'price' => $request->price,
+        'image_path' => $imagePath,
+        'prices' => $prices,
     ]);
 
     return redirect()->route('admin.dashboard')->with('success', 'Portrait uploaded!');
@@ -74,9 +51,9 @@ class PortraitController extends Controller
             'price' => 'required|numeric|min:0',
         ]);
 
-        $portrait->update([
-            'price' => $request->price,
-        ]);
+        $prices = $portrait->prices ?? [];
+        $prices['KES']['tier1'] = (float) $request->price;
+        $portrait->update(['prices' => $prices]);
 
         return redirect()->route('admin.dashboard')->with('success', 'Portrait updated!');
     }

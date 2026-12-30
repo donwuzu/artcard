@@ -30,44 +30,11 @@ class SampleImageController extends Controller
         // 'price' => 'required|numeric|min:0',
     ]);
 
-    $file = $request->file('image');
-    $mime = $file->getMimeType();
-    $filename = uniqid() . '.jpg';
-
-    // Create image resource
-    $src = match (true) {
-        str_contains($mime, 'jpeg') => imagecreatefromjpeg($file->getPathname()),
-        str_contains($mime, 'png')  => imagecreatefrompng($file->getPathname()),
-        str_contains($mime, 'webp') => imagecreatefromwebp($file->getPathname()),
-        default => abort(415, 'Unsupported image format'),
-    };
-
-    // Resize (1200px width)
-    $w = imagesx($src);
-    $h = imagesy($src);
-    $newW = 1200;
-    $newH = intval(($newW / $w) * $h);
-
-    $resized = imagecreatetruecolor($newW, $newH);
-    imagecopyresampled($resized, $src, 0, 0, 0, 0, $newW, $newH, $w, $h);
-
-    // ✅ cPanel absolute path (CHANGE DOMAIN USERNAME IF NEEDED)
-    $absoluteDir = '/home1/artcardc/public_html/storage/sample_images';
-
-    if (!is_dir($absoluteDir)) {
-        mkdir($absoluteDir, 0755, true);
-    }
-
-    $absolutePath = $absoluteDir . '/' . $filename;
-
-    imagejpeg($resized, $absolutePath, 75);
-
-    imagedestroy($src);
-    imagedestroy($resized);
+    $imagePath = $request->file('image')->store('sample_images', 'public');
 
     // Save relative path in DB
     SampleImage::create([
-        'image_path' => 'sample_images/' . $filename,
+        'image_path' => $imagePath,
         // 'price' => $request->price,
     ]);
 

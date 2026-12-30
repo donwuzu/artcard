@@ -31,14 +31,6 @@ return [
     'disks' => [
 
 
-        'public_html_disk' => [
-            'driver' => 'local',
-            'root' => '/home1/artcardc/public_html/storage/portraits',
-            'url' => env('APP_URL') . '/storage/portraits',
-            'visibility' => 'public',
-        ],
-
-
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
@@ -50,7 +42,8 @@ return [
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),
-            'url' => env('APP_URL').'/storage',
+            // Keep this same-origin so local ports, proxies, and hostnames work.
+            'url' => '/storage',
             'visibility' => 'public',
             'throw' => false,
             'report' => false,

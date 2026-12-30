@@ -31,7 +31,7 @@ class AdminLoginController extends Controller
             'password' => ['required'],
         ]);
 
-        if (!Auth::attempt($credentials, $request->boolean('remember'))) {
+        if (!Auth::guard('web')->attempt($credentials, $request->boolean('remember'))) {
             return back()->withErrors([
                 'email' => 'The provided credentials do not match our records.',
             ]);
@@ -39,18 +39,20 @@ class AdminLoginController extends Controller
 
         $request->session()->regenerate();
 
-        $user = Auth::user();
+        $user = Auth::guard('web')->user();
 
         // WHY: Role-based authorization via Spatie (no columns, no enums)
-        if (!$user || !$user->hasRole('admin')) {
-            Auth::logout();
+        if (!$user || !$user->hasRole('admin', 'web')) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
 
             return back()->withErrors([
                 'email' => 'You are not authorized to access the admin panel.',
             ]);
         }
 
-        return redirect()->intended(route('admin.dashboard'));
+        return redirect()->intended(route('filament.admin.pages.dashboard'));
     }
 
     /**
@@ -58,11 +60,11 @@ class AdminLoginController extends Controller
      */
     public function logout(Request $request)
     {
-        Auth::logout();
+        Auth::guard('web')->logout();
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect()->route('admin.login');
+        return redirect()->route('filament.admin.auth.login');
     }
 }

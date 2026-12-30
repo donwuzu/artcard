@@ -28,18 +28,20 @@ class AuthenticatedSessionController extends Controller
 
     $request->session()->regenerate();
 
-    $user = $request->user();
+        $user = $request->user('web');
 
     // WHY: Role-based redirects via Spatie (no columns)
-        if ($user->hasRole('admin')) {
-            return redirect()->intended(route('admin.dashboard'));
+        if ($user->hasRole('admin', 'web')) {
+            return redirect()->intended(route('filament.admin.pages.dashboard'));
         }
 
-        if ($user->hasRole('client')) {
+        if ($user->hasRole('client', 'web')) {
             return redirect()->intended(route('home'));
         }
 
-        Auth::logout();
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
 
         return redirect()->route('login')->withErrors([
             'email' => 'Your account does not have a valid role assigned.',

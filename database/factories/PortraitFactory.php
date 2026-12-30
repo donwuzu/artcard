@@ -18,7 +18,9 @@ class PortraitFactory extends Factory
     {
         return [
             'image_path' => 'portraits/sample.jpg',
-            'price' => 200,
+            'prices' => collect(config('pricing.currencies'))
+                ->mapWithKeys(fn ($currency, $code) => [$code => $currency['portraits']])
+                ->all(),
             
         ];
     }

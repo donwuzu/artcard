@@ -35,4 +35,19 @@ return [
         ],
     ],
 
+    'mpesa' => [
+        'environment' => env('MPESA_ENVIRONMENT', 'sandbox'),
+        'consumer_key' => env('MPESA_CONSUMER_KEY'),
+        'consumer_secret' => env('MPESA_CONSUMER_SECRET'),
+        'shortcode' => env('MPESA_SHORTCODE'),
+        'passkey' => env('MPESA_PASSKEY'),
+        'transaction_type' => env('MPESA_TRANSACTION_TYPE', 'CustomerPayBillOnline'),
+    ],
+
+    'airtel_money' => [
+        'environment' => env('AIRTEL_MONEY_ENVIRONMENT', 'sandbox'),
+        'client_id' => env('AIRTEL_MONEY_CLIENT_ID'),
+        'client_secret' => env('AIRTEL_MONEY_CLIENT_SECRET'),
+    ],
+
 ];
